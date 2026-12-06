@@ -113,6 +113,13 @@ gradle-app.setting
 
 # Common working directory
 run/
+logs/
+bin/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
 
 # Avoid ignoring Gradle wrapper jar file (.jar files are usually ignored)
 !gradle-wrapper.jar

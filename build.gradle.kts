@@ -1,59 +1,49 @@
 plugins {
     java
-    `maven-publish`
-    id("com.gradleup.shadow") version "9.4.1"
 }
 
 group = "net.gahvila"
-version = findProperty("version")!!
+version = findProperty("version") ?: "4.0"
 description = "Aula"
-java.sourceCompatibility = JavaVersion.VERSION_25
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(25)
 }
+
 repositories {
     mavenLocal()
     mavenCentral()
-    gradlePluginPortal()
-    maven("https://s01.oss.sonatype.org/content/repositories/snapshots/")
-    maven("https://repo.papermc.io/repository/maven-public/")
-    maven("https://repo.codemc.io/repository/maven-releases/")
-    maven("https://repo.gahvila.net/snapshots/")
+    maven("https://central.sonatype.com/repository/maven-snapshots/") {
+        content {
+            includeGroup("net.minestom")
+        }
+    }
     maven("https://jitpack.io")
-
+    maven("https://repo.gahvila.net/snapshots/")
 }
 
 dependencies {
-    compileOnly("net.gahvila:gahvilacore:3.0-SNAPSHOT")
-    compileOnly("de.hexaoxi:carbonchat-api:3.0.0-beta.27")
-    implementation("net.gahvila:inventoryframework:0.11.2-SNAPSHOT")
-    implementation("com.github.simplix-softworks:simplixstorage:3.2.7")
-    compileOnly("io.papermc.paper:paper-api:26.1.2.build.74-stable")
-}
-
-publishing {
-    publications.create<MavenPublication>("maven") {
-        from(components["java"])
-    }
+    // Provided parent-first by GahvilaCore-MinestomServer at runtime
+    compileOnly("net.minestom:minestom:26_3-20261205.145536-15") // 26_3 @ 064de0cf7a
+    compileOnly("dev.hollowcube:polar:1.16.1")
+    compileOnly("it.unimi.dsi:fastutil:8.5.12")
+    compileOnly("net.kyori:adventure-text-minimessage:5.2.0")
+    compileOnly("net.gahvila:gahvilacore-minestom:3.0-SNAPSHOT")
+    compileOnly("com.google.code.gson:gson:2.13.1")
+    compileOnly("org.slf4j:slf4j-api:2.0.16")
+    compileOnly("org.xerial:sqlite-jdbc:3.49.1.0")
 }
 
 tasks {
     withType<JavaCompile> {
         options.encoding = "UTF-8"
+        options.compilerArgs.addAll(listOf("-Xlint:deprecation", "-Xlint:removal"))
     }
-    build {
-        dependsOn(shadowJar)
-    }
-    assemble {
-        dependsOn(shadowJar)
-    }
-    shadowJar {
+    jar {
         archiveFileName.set("${rootProject.name}-${version}.jar")
-        relocate("de.leonhard.storage", "net.gahvila.aula.shaded.storage")
-        relocate ("net.gahvila.inventoryframework", "net.gahvila.aula.shaded.inventoryframework")
-    }
-    processResources {
-        expand(project.properties)
+        manifest {
+            attributes["Implementation-Title"] = rootProject.name
+            attributes["Implementation-Version"] = project.version.toString()
+        }
     }
 }
