@@ -1,7 +1,7 @@
 package net.gahvila.aula.minigames.kokkikerho.audio;
 
 import net.gahvila.aula.core.AulaLang;
-import net.gahvila.gahvilacore.Music.teto.TetoSpeech;
+import net.gahvila.gahvilacore.music.teto.TetoSpeech;
 import net.gahvila.gahvilacore.actionbar.ActionBarPriority;
 import net.gahvila.gahvilacore.i18n.Language;
 import net.gahvila.gahvilacore.minestom.GahvilaCoreMinestom;

@@ -1,11 +1,11 @@
 package net.gahvila.aula.minigames.kokkikerho.audio;
 
-import net.gahvila.gahvilacore.Music.engine.model.Song;
-import net.gahvila.gahvilacore.Music.engine.player.AudioListener;
-import net.gahvila.gahvilacore.Music.engine.player.Playlist;
-import net.gahvila.gahvilacore.Music.engine.player.SoundCategory;
-import net.gahvila.gahvilacore.Music.engine.player.SoundLocation;
-import net.gahvila.gahvilacore.Music.teto.TetoSpeech;
+import net.gahvila.gahvilacore.music.engine.model.Song;
+import net.gahvila.gahvilacore.music.engine.player.AudioListener;
+import net.gahvila.gahvilacore.music.engine.player.Playlist;
+import net.gahvila.gahvilacore.music.engine.player.SoundCategory;
+import net.gahvila.gahvilacore.music.engine.player.SoundLocation;
+import net.gahvila.gahvilacore.music.teto.TetoSpeech;
 import net.gahvila.gahvilacore.minestom.GahvilaCoreMinestom;
 import net.gahvila.gahvilacore.minestom.music.MinestomGlobalSoundEmitter;
 import net.gahvila.gahvilacore.minestom.music.MinestomMusicSyncManager;
