@@ -252,13 +252,15 @@ public final class Aula implements GahvilaPlugin {
             remLobbyManager.onInstanceSwapped(newInstance);
         });
 
-        this.eventNode = EventNode.all("aula");
+        // Run after GahvilaCore's anti-exploit (-200) and command-normalize (-100),
+        // and strictly before GahvilaCore's default eventNode (0: pose sitting, music blocks) & spawn-config (500).
+        this.eventNode = EventNode.all("aula").setPriority(-10);
         serverSelectorMenu.register(eventNode);
+        new KokkikerhoEvents(kokkikerhoManager).register(eventNode);
         boardManager.initializeAndRegister(eventNode);
         remLobbyManager.register(eventNode);
         remLobbyManager.start();
         new HotbarEvent(hotbarManager, core, serverSelectorMenu).register(eventNode);
-        new KokkikerhoEvents(kokkikerhoManager).register(eventNode);
         new LobbyEvents(smm, regionManager, permissions, hotbarManager, kokkikerhoManager, cfg, remLobbyManager)
                 .register(eventNode);
         MinecraftServer.getGlobalEventHandler().addChild(eventNode);

@@ -1191,6 +1191,14 @@ public final class BoardManager {
             return false;
         }
 
+        // Block unrelated board clicks during an active Kokkikerho match (and prevent mid-round board interference)
+        if (kokkikerhoManager.isInMatch(player)) {
+            if (bestBoard.type != BoardType.KOKKIKERHO_LEADERBOARD
+                    || kokkikerhoManager.getState() == KokkikerhoManager.MatchState.IN_PROGRESS) {
+                return false;
+            }
+        }
+
         boolean handled = switch (bestBoard.type) {
             case SERVER_SELECTOR -> handleServerSelectorClick(bestBoard, player, bestHit, now);
             case KOKKIKERHO_LEADERBOARD -> handleKokkikerhoClick(bestBoard, player, bestHit, now);

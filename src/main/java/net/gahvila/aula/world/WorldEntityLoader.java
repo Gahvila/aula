@@ -65,6 +65,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -126,6 +127,9 @@ public final class WorldEntityLoader {
     }
 
     private record RawMapArt(int mapId, byte scale, boolean locked, byte[] colors) {
+    }
+
+    private record SpawnedEntity(Entity entity, CompletableFuture<Void> ready) {
     }
 
     private final Path worldRoot;
@@ -412,21 +416,26 @@ public final class WorldEntityLoader {
         }
         for (CompoundBinaryTag tag : list) {
             try {
-                spawnEntityFromNbt(instance, tag);
+                spawnEntityFromNbt(instance, tag, null);
             } catch (Exception ex) {
                 LOGGER.warn("[Entities] Failed spawning entity {}: {}", tag.getString("id", "?"), ex.getMessage());
             }
         }
     }
 
-    private void spawnEntityFromNbt(InstanceContainer instance, CompoundBinaryTag tag) {
+    private @Nullable SpawnedEntity spawnEntityFromNbt(InstanceContainer instance, CompoundBinaryTag tag, @Nullable Pos inheritedPos) {
+        if (tag.keySet().contains("Bukkit.visibleByDefault")
+                && readInt(tag, "Bukkit.visibleByDefault", 1) == 0) {
+            return null;
+        }
         String idStr = tag.getString("id");
-        if (idStr.isBlank()) return;
+        if (idStr.isBlank()) return null;
         EntityType type = EntityType.fromKey(idStr);
-        if (type == null || type == EntityType.PLAYER) return;
+        if (type == null || type == EntityType.PLAYER) return null;
 
         Pos pos = readPos(tag);
-        if (pos == null) return;
+        if (pos == null) pos = inheritedPos;
+        if (pos == null) return null;
         float[] rot = readRotation(tag);
         Pos spawnPos = pos.withView(rot[0], rot[1]);
 
@@ -439,7 +448,7 @@ public final class WorldEntityLoader {
         }
 
         boolean isLiving = isLivingEntityType(type);
-        boolean noAi = tag.getByte("NoAI", (byte) 0) != 0;
+        boolean noAi = readBool(tag, "NoAI", false);
         boolean hasLeash = tag.keySet().contains("leash");
 
         Entity entity;
@@ -463,19 +472,19 @@ public final class WorldEntityLoader {
         EntityMeta meta = entity.getEntityMeta();
         meta.setNotifyAboutChanges(false);
         try {
-            if (tag.getByte("Silent", (byte) 0) != 0) {
+            if (readBool(tag, "Silent", false)) {
                 meta.setSilent(true);
             }
-            if (tag.getByte("Invisible", (byte) 0) != 0 || hasInvisibilityEffect(tag)) {
+            if (readBool(tag, "Invisible", false) || hasInvisibilityEffect(tag)) {
                 meta.setInvisible(true);
             }
-            if (tag.getByte("Glowing", (byte) 0) != 0) {
+            if (readBool(tag, "Glowing", false)) {
                 meta.setHasGlowingEffect(true);
             }
-            if (tag.getByte("HasVisualFire", (byte) 0) != 0) {
+            if (readBool(tag, "HasVisualFire", false)) {
                 meta.setOnFire(true);
             }
-            if (tag.getByte("CustomNameVisible", (byte) 0) != 0) {
+            if (readBool(tag, "CustomNameVisible", false)) {
                 meta.setCustomNameVisible(true);
             }
             BinaryTag customNameTag = tag.get("CustomName");
@@ -492,7 +501,7 @@ public final class WorldEntityLoader {
             }
 
             if (meta instanceof AgeableMobMeta ageable) {
-                if (tag.getInt("Age", 0) < 0) {
+                if (readInt(tag, "Age", 0) < 0) {
                     ageable.setBaby(true);
                 }
             }
@@ -522,12 +531,30 @@ public final class WorldEntityLoader {
             meta.setNotifyAboutChanges(true);
         }
 
-        entity.setInstance(instance, spawnPos);
+        CompletableFuture<Void> entityReady = entity.setInstance(instance, spawnPos);
 
         // Attach leash knot if the entity has a block leash (e.g. decorative cables/ropes)
         if (hasLeash) {
             attachBlockLeash(instance, entity, tag.get("leash"));
         }
+
+        // Recursively hydrate and mount nested Passengers (e.g. Axiom / BDStudio display rigs)
+        ListBinaryTag passengers = tag.getList("Passengers", BinaryTagTypes.COMPOUND);
+        if (passengers.size() > 0) {
+            for (BinaryTag pTag : passengers) {
+                if (pTag instanceof CompoundBinaryTag passengerCompound) {
+                    SpawnedEntity passenger = spawnEntityFromNbt(instance, passengerCompound, spawnPos);
+                    if (passenger != null) {
+                        CompletableFuture.allOf(entityReady, passenger.ready()).thenRun(() -> {
+                            if (entity.getInstance() != null && passenger.entity().getInstance() == entity.getInstance()) {
+                                entity.addPassenger(passenger.entity());
+                            }
+                        });
+                    }
+                }
+            }
+        }
+        return new SpawnedEntity(entity, entityReady);
     }
 
     private void hydrateItemFrame(ItemFrameMeta meta, CompoundBinaryTag tag) {
@@ -570,18 +597,32 @@ public final class WorldEntityLoader {
         } catch (IllegalArgumentException ignored) {
         }
 
-        meta.setViewRange(tag.getFloat("view_range", 1.0f));
-        meta.setShadowRadius(tag.getFloat("shadow_radius", 0.0f));
-        meta.setShadowStrength(tag.getFloat("shadow_strength", 1.0f));
-        meta.setWidth(tag.getFloat("width", 0.0f));
-        meta.setHeight(tag.getFloat("height", 0.0f));
-        meta.setGlowColorOverride(tag.getInt("glow_color_override", -1));
-        meta.setTransformationInterpolationDuration(tag.getInt("interpolation_duration", 0));
-        meta.setPosRotInterpolationDuration(tag.getInt("teleport_duration", 0));
+        meta.setViewRange(readFloat(tag, "view_range", 1.0f));
+        meta.setShadowRadius(readFloat(tag, "shadow_radius", 0.0f));
+        meta.setShadowStrength(readFloat(tag, "shadow_strength", 1.0f));
+        meta.setWidth(readFloat(tag, "width", 0.0f));
+        meta.setHeight(readFloat(tag, "height", 0.0f));
+        meta.setGlowColorOverride(readInt(tag, "glow_color_override", -1));
+        meta.setTransformationInterpolationDuration(readInt(tag, "interpolation_duration", 0));
+        meta.setPosRotInterpolationDuration(clamp(readInt(tag, "teleport_duration", 0), 0, 59));
 
-        CompoundBinaryTag brightness = tag.getCompound("brightness");
-        if (brightness.size() > 0) {
-            meta.setBrightness(brightness.getInt("block", 0), brightness.getInt("sky", 0));
+        BinaryTag brightnessTag = tag.get("brightness");
+        if (brightnessTag == null) {
+            brightnessTag = tag.get("brightness_override");
+        }
+        if (brightnessTag instanceof CompoundBinaryTag brightness) {
+            BinaryTag blockTag = brightness.get("block");
+            BinaryTag skyTag = brightness.get("sky");
+            if (blockTag instanceof NumberBinaryTag || skyTag instanceof NumberBinaryTag) {
+                int block = blockTag instanceof NumberBinaryTag n ? clamp(n.intValue(), 0, 15) : 0;
+                int sky = skyTag instanceof NumberBinaryTag n ? clamp(n.intValue(), 0, 15) : 0;
+                meta.setBrightness(block, sky);
+            }
+        } else if (brightnessTag instanceof NumberBinaryTag packed) {
+            int val = packed.intValue();
+            if (val >= 0) {
+                meta.setBrightnessOverride(val);
+            }
         }
 
         BinaryTag transTag = tag.get("transformation");
@@ -594,11 +635,11 @@ public final class WorldEntityLoader {
             if (scale != null) {
                 meta.setScale(new Vec(scale[0], scale[1], scale[2]));
             }
-            float[] leftRot = readFloatList(trans.getList("left_rotation"), 4);
+            float[] leftRot = readQuaternion(trans.get("left_rotation"));
             if (leftRot != null) {
                 meta.setLeftRotation(leftRot);
             }
-            float[] rightRot = readFloatList(trans.getList("right_rotation"), 4);
+            float[] rightRot = readQuaternion(trans.get("right_rotation"));
             if (rightRot != null) {
                 meta.setRightRotation(rightRot);
             }
@@ -652,12 +693,12 @@ public final class WorldEntityLoader {
                 meta.setText(comp);
             }
         }
-        meta.setLineWidth(tag.getInt("line_width", 200));
-        meta.setBackgroundColor(tag.getInt("background", 0x40000000));
-        meta.setTextOpacity(tag.getByte("text_opacity", (byte) -1));
-        meta.setShadow(tag.getByte("shadow", (byte) 0) != 0);
-        meta.setSeeThrough(tag.getByte("see_through", (byte) 0) != 0);
-        meta.setUseDefaultBackground(tag.getByte("default_background", (byte) 0) != 0);
+        meta.setLineWidth(readInt(tag, "line_width", 200));
+        meta.setBackgroundColor(readInt(tag, "background", 0x40000000));
+        meta.setTextOpacity(readByte(tag, "text_opacity", (byte) -1));
+        meta.setShadow(readBool(tag, "shadow", false));
+        meta.setSeeThrough(readBool(tag, "see_through", false));
+        meta.setUseDefaultBackground(readBool(tag, "default_background", false));
 
         String alignment = tag.getString("alignment", "center").toUpperCase(Locale.ROOT);
         try {
@@ -817,6 +858,54 @@ public final class WorldEntityLoader {
             out[i] = toFloat(list.get(i));
         }
         return out;
+    }
+
+    private static float @Nullable [] readQuaternion(@Nullable BinaryTag tag) {
+        if (tag instanceof ListBinaryTag list) {
+            return readFloatList(list, 4);
+        }
+        if (tag instanceof CompoundBinaryTag compound) {
+            float[] axis = readFloatList(compound.getList("axis"), 3);
+            BinaryTag angleTag = compound.get("angle");
+            if (axis != null && angleTag instanceof NumberBinaryTag angleNum) {
+                double len = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+                if (len > 1e-6) {
+                    double half = angleNum.doubleValue() * 0.5;
+                    double s = Math.sin(half) / len;
+                    return new float[]{
+                            (float) (axis[0] * s),
+                            (float) (axis[1] * s),
+                            (float) (axis[2] * s),
+                            (float) Math.cos(half)
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int readInt(CompoundBinaryTag tag, String key, int defaultValue) {
+        BinaryTag value = tag.get(key);
+        return value instanceof NumberBinaryTag n ? n.intValue() : defaultValue;
+    }
+
+    private static float readFloat(CompoundBinaryTag tag, String key, float defaultValue) {
+        BinaryTag value = tag.get(key);
+        return value instanceof NumberBinaryTag n ? n.floatValue() : defaultValue;
+    }
+
+    private static byte readByte(CompoundBinaryTag tag, String key, byte defaultValue) {
+        BinaryTag value = tag.get(key);
+        return value instanceof NumberBinaryTag n ? n.byteValue() : defaultValue;
+    }
+
+    private static boolean readBool(CompoundBinaryTag tag, String key, boolean defaultValue) {
+        BinaryTag value = tag.get(key);
+        return value instanceof NumberBinaryTag n ? n.byteValue() != 0 : defaultValue;
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private static double toDouble(BinaryTag tag) {

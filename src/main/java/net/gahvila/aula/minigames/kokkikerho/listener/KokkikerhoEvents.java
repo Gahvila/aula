@@ -1,5 +1,6 @@
 package net.gahvila.aula.minigames.kokkikerho.listener;
 
+import net.gahvila.aula.general.events.LobbyEvents;
 import net.gahvila.aula.minigames.kokkikerho.KokkikerhoManager;
 import net.gahvila.aula.minigames.kokkikerho.audio.KokkikerhoSpeech;
 import net.gahvila.aula.minigames.kokkikerho.model.KokkikerhoKeys;
@@ -39,6 +40,7 @@ import net.minestom.server.inventory.Inventory;
 import net.minestom.server.inventory.click.Click;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.network.packet.client.play.ClientPlaceRecipePacket;
+import net.minestom.server.network.packet.server.play.BlockChangePacket;
 import net.minestom.server.recipe.display.RecipeDisplay;
 
 /**
@@ -140,18 +142,27 @@ public class KokkikerhoEvents {
                 return;
             }
 
-            // Allow doors / gates / trapdoors while blocking decorative blocks and Kokkikerho item placement
+            // Only let toggleable non-iron doors/gates/trapdoors fall through to LobbyEvents (which enforces
+            // regionManager.isUseOrInteractAllowed and resyncs denied blocks); block everything else cleanly.
             Block block = event.getBlock();
             String blockKey = block.key().value();
-            if (blockKey.endsWith("_door") || blockKey.endsWith("_fence_gate") || blockKey.endsWith("_trapdoor")) {
-                if (manager.getRegistry().isKokkikerhoItem(mainHand)) {
-                    event.setBlockingItemUse(true);
+            boolean isDoorLike = LobbyEvents.isToggleableDoor(blockKey)
+                    || blockKey.endsWith("_fence_gate")
+                    || LobbyEvents.isToggleableTrapdoor(blockKey);
+            if (isDoorLike) {
+                boolean sneakingWithItem = player.isSneaking()
+                        && (!mainHand.isAir() || !player.getItemInOffHand().isAir());
+                if (!sneakingWithItem) {
+                    if (manager.getRegistry().isKokkikerhoItem(mainHand)) {
+                        event.setBlockingItemUse(true);
+                    }
+                    return;
                 }
-                return;
             }
 
             event.setCancelled(true);
             event.setBlockingItemUse(true);
+            player.sendPacket(new BlockChangePacket(blockPos, block));
         });
 
         // Left-click block (cutting board chops + order printer pickup shortcut)

@@ -505,7 +505,6 @@ public final class LobbyEvents {
                 return;
             }
             boolean allowed = canBypassProtection(player)
-                    || kokkikerhoManager.isInMatch(player)
                     || regionManager.isUseOrInteractAllowed(pos);
             if (!allowed) {
                 event.setCancelled(true);
@@ -524,12 +523,16 @@ public final class LobbyEvents {
             return;
         }
 
-        // 2. Sitting on sauna bench (unlit campfire in saunapenkki) or stairs (when sit: allow in hub)
+        // 2. Sitting on sauna bench (unlit campfire in saunapenkki); stair/slab/carpet sitting is handled by
+        //    GahvilaCore's MinestomPoseManager when present (with stair fallback only if PoseManager is disabled)
         if (!kokkikerhoManager.isInMatch(player) && !player.isSneaking() && regionManager.isSitAllowed(pos)) {
             boolean isSaunaBenchCampfire = (key.equals("campfire") || key.equals("soul_campfire"))
                     && "false".equals(block.getProperty("lit"))
                     && regionManager.isInteractAllowed(pos);
-            boolean isBottomStair = key.endsWith("_stairs") && "bottom".equals(block.getProperty("half"));
+            GahvilaCoreMinestom coreRef = GahvilaCoreMinestom.getInstance();
+            boolean poseManagerActive = coreRef != null && coreRef.getPoseManager() != null;
+            boolean isBottomStair = !poseManagerActive
+                    && key.endsWith("_stairs") && "bottom".equals(block.getProperty("half"));
 
             if (isSaunaBenchCampfire || isBottomStair) {
                 if (trySitOnBlock(player, instance, pos, block, isSaunaBenchCampfire ? 0.44 : 0.50)) {
@@ -710,6 +713,9 @@ public final class LobbyEvents {
     // --- Helpers ---
 
     private boolean canBypassProtection(Player player) {
+        if (kokkikerhoManager.isParticipating(player)) {
+            return false;
+        }
         return player.getGameMode() == GameMode.CREATIVE
                 || ((permissions.isAdmin(player) || permissions.hasPermission(player, AulaPermissions.PERM_BYPASS))
                 && !hotbarManager.getHotbarEnabled(player));
@@ -762,7 +768,7 @@ public final class LobbyEvents {
         return key.endsWith("_door") && !"iron_door".equals(key);
     }
 
-    private static boolean isToggleableTrapdoor(String key) {
+    public static boolean isToggleableTrapdoor(String key) {
         return key.endsWith("_trapdoor") && !"iron_trapdoor".equals(key);
     }
 

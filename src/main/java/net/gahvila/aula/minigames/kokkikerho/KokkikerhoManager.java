@@ -137,6 +137,7 @@ public class KokkikerhoManager {
     private final KokkikerhoAchievementManager achievementManager;
     private final KokkikerhoMusicManager musicManager;
     private final KokkikerhoRewardManager rewardManager;
+    private final @Nullable GahvilaCoreMinestom core;
     private final List<Consumer<UUID>> stateChangeListeners = new CopyOnWriteArrayList<>();
     private final boolean logMatches;
     private volatile boolean shuttingDown = false;
@@ -184,6 +185,7 @@ public class KokkikerhoManager {
         this.registry = registry;
         this.locationManager = locationManager;
         this.packetService = packetService;
+        this.core = core;
         this.logMatches = logMatches;
         this.achievementManager = preloadedAchievements != null
                 ? preloadedAchievements
@@ -387,6 +389,7 @@ public class KokkikerhoManager {
         if (state == MatchState.WAITING_FOR_ORDER || state == MatchState.IN_PROGRESS) {
             markJoinLeaveCooldown(id);
             matchPlayers.add(id);
+            stopPlayerPose(player);
             player.refreshRecipes();
             hotbarManager.enterKokkikerhoMatch(player);
             if (state == MatchState.WAITING_FOR_ORDER) {
@@ -719,6 +722,7 @@ public class KokkikerhoManager {
             if (player == null) {
                 continue;
             }
+            stopPlayerPose(player);
             player.refreshRecipes();
             hotbarManager.enterKokkikerhoMatch(player);
             if (state == MatchState.WAITING_FOR_ORDER) {
@@ -2016,6 +2020,13 @@ public class KokkikerhoManager {
 
     private void broadcastQueue(String miniMessage) {
         KokkikerhoSpeech.broadcast(queuePlayers, miniMessage);
+    }
+
+    private void stopPlayerPose(Player player) {
+        GahvilaCoreMinestom resolved = core != null ? core : GahvilaCoreMinestom.getInstance();
+        if (resolved != null && resolved.getPoseManager() != null) {
+            resolved.getPoseManager().stopPose(player, false);
+        }
     }
 
     private @Nullable Player getOnlinePlayer(UUID id) {
